@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="az"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Dönər Kralı</title>
+<style>
+:root{--bg:#fff3dc;--card:#fff;--ink:#2a1a12;--hot:#d63a1e;--ok:#17734a;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root{--bg:#24160f;--card:#3a261b;--ink:#ffeeda;--ok:#5fd39a;color-scheme:dark}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:17px system-ui,sans-serif}
+#app{max-width:440px;margin:auto;padding:14px;display:grid;gap:10px}
+h1{margin:0;font-size:2.4rem;text-align:center}
+.box{background:var(--card);border-radius:14px;padding:12px;border-bottom:4px solid var(--hot)}
+button,input[type=text]{font:inherit;width:100%;padding:13px;border-radius:12px;border:2px solid var(--hot);background:var(--card);color:var(--ink)}
+button.go{background:var(--hot);color:#fff;font-weight:700}button:disabled{opacity:.5}
+input[type=range]{width:100%;accent-color:var(--hot)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}b.n{font-size:1.6rem;color:var(--ok);display:block}
+</style></head><body><div id="app"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+<script>
+const app=document.getElementById('app'),R=(a,b)=>a+Math.floor(Math.random()*(b-a+1));
+const el=(t,c,x,p=app)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;p.appendChild(e);return e};
+const skies=[['☀️ Günəşli',1.15],['⛅ Buludlu',1],['🌧️ Yağışlı',.7],['🎉 Bayram günü',1.5]];
+let peer,conn,host,S,picks=[null,null],sent=false;
+const day=n=>({day:n,sky:R(0,3),cost:R(2,4)});
+
+function lobby(msg){
+  app.textContent='';el('h1','','🌯 Dönər Kralı');
+  el('div','box','Rəqib dönərxana aç. 10 gündə daha çox qazanan kraldır.');
+  if(msg)el('div','box',msg);
+  el('button','go','Otaq yarat').onclick=()=>connect(String(R(1000,9999)),true);
+  const i=el('input');i.type='text';i.inputMode='numeric';i.maxLength=4;i.placeholder='Otaq kodu';
+  el('button','','Qoşul').onclick=()=>{if(/^\d{4}$/.test(i.value))connect(i.value,false)};
+}
+function reset(msg){const p=peer;peer=conn=null;if(p)p.destroy();lobby(msg)}
+function connect(code,h){
+  if(!window.Peer)return lobby('İnterneti yoxlayıb səhifəni yeniləyin.');
+  host=h;const id='doner-krali-'+code,p=peer=h?new Peer(id):new Peer();
+  app.textContent='';el('h1','','Otaq '+code);el('div','box',h?'Kodu dostunuza göndərin və gözləyin…':'Qoşulur…');el('button','','Geri').onclick=()=>reset();
+  p.on('open',()=>{if(!h)wire(p.connect(id,{reliable:true}))});
+  p.on('connection',c=>{if(!h||conn)return c.on('open',()=>c.close());wire(c)});
+  p.on('error',()=>{if(p===peer)reset('Bağlantı alınmadı. Kodu və interneti yoxlayın.')});
+}
+function wire(c){
+  conn=c;
+  c.on('open',()=>{if(host)start()});
+  c.on('data',d=>{if(!d)return;if(host){if(d.pick&&d.day===S.day)take(1,d.pick)}else if(d.S){if(!S||d.S.day!==S.day||d.S.end!==S.end)sent=false;S=d.S;draw()}});
+  c.on('close',()=>{if(c===conn)reset('Rəqib oyundan çıxdı.')});
+}
+function start(){S={...day(1),money:[500,500],last:null,end:false};picks=[null,null];sent=false;sync()}
+function sync(){conn.send({S});draw()}
+function take(i,k){
+  if(picks[i]||S.end)return;
+  const price=Math.max(3,Math.min(15,+k.price||3)),ad=[0,30,80].includes(k.ad)&&k.ad<=S.money[i]?k.ad:0;
+  const stock=Math.max(0,Math.min(Math.floor(+k.stock||0),Math.floor((S.money[i]-ad)/S.cost)));
+  picks[i]={price,ad,stock};
+  if(picks[0]&&picks[1])resolve();
+}
+function resolve(){
+  const w=picks.map(k=>Math.exp(-k.price/3)*(1+k.ad/90));
+  const avg=(picks[0].price+picks[1].price)/2,total=180*skies[S.sky][1]*Math.max(.25,1.5-avg/12);
+  const last=picks.map((k,i)=>{const want=Math.round(total*w[i]/(w[0]+w[1])),sold=Math.min(want,k.stock),profit=sold*k.price-k.stock*S.cost-k.ad;S.money[i]+=profit;return{price:k.price,sold,want,profit}});
+  const end=S.day>=10;
+  S={...(end?{day:S.day,sky:S.sky,cost:S.cost}:day(S.day+1)),money:S.money,last,end};
+  picks=[null,null];sent=false;sync();
+}
+function slider(label,min,max,val,unit){
+  const b=el('div','box'),t=el('div','','',b),r=el('input','','',b);r.type='range';r.min=min;r.max=max;r.value=val;
+  const up=()=>t.textContent=label+': '+r.value+unit;r.oninput=up;up();return r;
+}
+function draw(){
+  const me=host?0:1,op=1-me;app.textContent='';
+  const t=el('div','two');
+  [['Sizin kassa',me],['Rəqib',op]].forEach(([n,i])=>{const b=el('div','box',n,t);el('b','n',S.money[i]+' ₼',b)});
+  if(S.last){const a=S.last[me],o=S.last[op];el('div','box',`Dünən: ${a.sold} dönər satdınız (istəyən ${a.want}), mənfəət ${a.profit} ₼. Rəqibin qiyməti ${o.price} ₼, satışı ${o.sold}.`)}
+  if(S.end){const d=S.money[me]-S.money[op];el('h1','',d>0?'👑 Kral sizsiniz!':d<0?'Rəqib qazandı':'Heç-heçə');if(host)el('button','go','Yenidən oyna').onclick=start;else el('div','box','Otaq sahibi yeni oyun başlada bilər.');return}
+  el('div','box',`Gün ${S.day}/10. ${skies[S.sky][0]}. Bir dönərin maya dəyəri ${S.cost} ₼.`);
+  if(sent){el('div','box','Qərarınız göndərildi. Rəqib gözlənilir…');return}
+  const price=slider('Satış qiyməti',3,15,7,' ₼');
+  const max=Math.floor(S.money[me]/S.cost),stock=slider('Hazırlanacaq dönər',0,Math.min(250,max),Math.min(80,max),' ədəd');
+  const ad=slider('Reklam (0 yox, 1 afişa 30 ₼, 2 bloger 80 ₼)',0,2,0,'');
+  el('button','go','Dükanı aç').onclick=()=>{const k={price:+price.value,stock:+stock.value,ad:[0,30,80][ad.value]};sent=true;const d=S.day;draw();if(host)take(0,k);else conn.send({pick:k,day:d})};
+}
+lobby();
+</script></body></html>
